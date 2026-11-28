@@ -1066,6 +1066,14 @@ const server = http.createServer((req, res) => {
     writeSettings({ ...readSettings(), discord: on });
     return res.end(JSON.stringify({ ok: true, on }));
   }
+  if (url.pathname === '/api/discord-lang') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    const lang = String(url.searchParams.get('lang') || '').toLowerCase();
+    if (req.method !== 'POST' || !isLocalRequest(req) || !PRESENCE_TEXT[lang]) return res.end(JSON.stringify({ ok: false }));
+    presenceLangCode = lang;
+    refreshPresence();
+    return res.end(JSON.stringify({ ok: true, lang }));
+  }
   if (url.pathname === '/api/search-auth') {
     const ip = clientIp(req);
     const out = (obj) => {
@@ -1192,7 +1200,8 @@ const PRESENCE_TEXT = {
   es: { idle: 'En una sala de Sincro', idleState: 'Esperando música', playing: 'Escuchando juntos en Sincro', paused: 'En pausa · Sincro', join: 'Unirme a la sala', repo: 'Sincro en GitHub' },
   en: { idle: 'In a Sincro room', idleState: 'Waiting for music', playing: 'Listening together on Sincro', paused: 'Paused · Sincro', join: 'Join the room', repo: 'Sincro on GitHub' },
 };
-const presenceLang = () => PRESENCE_TEXT[String(process.env.DISCORD_LANG || 'es').toLowerCase()] || PRESENCE_TEXT.es;
+let presenceLangCode = String(process.env.DISCORD_LANG || 'es').toLowerCase(); // luego lo manda la app del dueño según su idioma elegido
+const presenceLang = () => PRESENCE_TEXT[presenceLangCode] || PRESENCE_TEXT.es;
 
 // Application ID público de "Sincro" (no es un secreto). Con DISCORD_PRESENCE=1 alcanza; DISCORD_CLIENT_ID permite usar otra aplicación propia.
 const DISCORD_DEFAULT_ID = '1576340436899995718';

@@ -104,6 +104,7 @@ Para activarlo: abrí Sincro por `http://localhost:3000`, entrá a una sala, toc
 
 Notas:
 - Los botones los ven los demás, **no vos** (es cosa de Discord). "Unirme a la sala" aparece solo en salas públicas y si el túnel ya está activo; en salas privadas se activa con `DISCORD_JOIN_PRIVATE=1`.
+- El idioma de los textos de la actividad sigue al que elegiste en la app (ES/EN).
 - Discord limita las actualizaciones (≈1 cada 15 s): al saltar de tema rápido puede tardar unos segundos en cambiar.
 - La miniatura sale de YouTube y el ícono de Sincro se carga solo desde este repo (no hay que subir nada).
 - Si en la consola dice que no encuentra Discord, abrilo: el servidor reintenta solo cada 15 s.

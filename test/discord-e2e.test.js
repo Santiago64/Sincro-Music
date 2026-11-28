@@ -61,6 +61,11 @@ const ok = (c, l) => { assert.ok(c, l); n++; console.log('  ✓', l); };
   ok(a.buttons.length === 2 && a.buttons[0].url.startsWith('https://ejemplo.trycloudflare.com/#') && a.buttons[1].url.includes('github.com'), 'botones: unirse a la sala + GitHub');
   ok(a.assets.small_image.endsWith('/docs/icon.png'), 'icono de Sincro como imagen chica')
   ok(a.party.size[0] === 1, 'party con 1 persona');
+  ok((await call('POST', '/api/discord-lang?lang=en', { 'x-real-ip': '9.9.9.9' })).ok === false, 'el idioma no se cambia desde el túnel');
+  ok((await call('POST', '/api/discord-lang?lang=en')).ok === true, 'el dueño manda su idioma');
+  await sleep(300);
+  a = acts[acts.length - 1];
+  ok(/Listening together/.test(a.state) && a.buttons[1].label === 'Sincro on GitHub', 'la actividad pasa a inglés');
   send({ type: 'pause' });
   await sleep(300);
   a = acts[acts.length - 1];

@@ -792,6 +792,7 @@ function setLanguage(lang) {
   updateAddPlaceholder();
   if (S.room) { renderRoom(); rebuildChat(); }
   refreshPublicRooms();
+  syncDiscordLang();
 }
 
 /* ------------------------- reproductor de YouTube ------------------------ */
@@ -1113,6 +1114,11 @@ function onAddSubmit(e) {
   runSearch(v);
 }
 
+/** El dueño le avisa al servidor su idioma para que la actividad de Discord salga en ese idioma. */
+function syncDiscordLang() {
+  if (S.discordCan) fetch('/api/discord-lang?lang=' + LANG, { method: 'POST', cache: 'no-store' }).catch(() => {});
+}
+
 async function loadConfig() {
   try {
     const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
@@ -1129,6 +1135,7 @@ async function loadConfig() {
   $('#owner-search').classList.toggle('hidden', !S.ownerCanToggle);
   $('#set-guest-search').checked = !!S.guestsOpen;
   $('#owner-discord').classList.toggle('hidden', !S.discordCan);
+  syncDiscordLang();
   $('#set-discord').checked = !!S.discordOn;
   $('#discord-note').textContent = t(S.discordOn && !S.discordConnected ? 'settings.discordWaiting' : 'settings.discordNote');
   await applyHashKey();
