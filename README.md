@@ -98,17 +98,14 @@ Cómo funciona: el servidor le habla al **programa de Discord de escritorio de l
 - Discord de escritorio tiene que estar abierto en la PC donde corre el servidor (la app web de Discord no sirve).
 - Solo sigue **tu** actividad: la de la persona que abre Sincro por `http://localhost:3000`. Los invitados que entran por el túnel no cambian tu estado.
 
-Pasos (una sola vez):
-1. Entrá a https://discord.com/developers/applications → **New Application** → ponele de nombre **Sincro** (ese nombre es el que se ve en el perfil como "Escuchando Sincro").
-2. En **General Information** copiá el **Application ID**.
-3. Pegalo en tu `iniciar.bat` (`set DISCORD_CLIENT_ID=...`) o en el `.env` (ver `.env.example`) y reiniciá el servidor. En la consola debe aparecer `Discord: conectado como ...`.
-4. En Discord: **Ajustes → Privacidad de actividad → Compartir mi actividad detectada** activado.
-5. Abrí Sincro por `http://localhost:3000`, entrá a una sala y poné un tema.
+Para activarlo: agregá `set DISCORD_PRESENCE=1` a tu `iniciar.bat` (o `DISCORD_PRESENCE=1` en el `.env`) y reiniciá el servidor. En la consola tiene que salir `Discord: conectado como ...`. Usa la aplicación "Sincro" ya creada, no tenés que crear nada. En Discord, **Ajustes → Privacidad de actividad → Compartir mi actividad detectada** tiene que estar activado. Después abrí Sincro por `http://localhost:3000`, entrá a una sala y poné un tema.
+
+¿Querés usar tu propia aplicación de Discord (otro nombre/ícono)? Creala en https://discord.com/developers/applications y poné su Application ID en `DISCORD_CLIENT_ID`. El ícono que usa Sincro está en `docs/icon.png`.
 
 Notas:
 - Los botones los ven los demás, **no vos** (es cosa de Discord). "Unirme a la sala" aparece solo en salas públicas y si el túnel ya está activo; en salas privadas se activa con `DISCORD_JOIN_PRIVATE=1`.
 - Discord limita las actualizaciones (≈1 cada 15 s): al saltar de tema rápido puede tardar unos segundos en cambiar.
-- La miniatura sale de YouTube. Si querés un ícono propio de la app, subilo en **Rich Presence → Art Assets** (opcional).
+- La miniatura sale de YouTube y el ícono de Sincro se carga solo desde este repo (no hay que subir nada).
 - Si en la consola dice que no encuentra Discord, abrilo: el servidor reintenta solo cada 15 s.
 
 ## Buscador por nombre (opcional)

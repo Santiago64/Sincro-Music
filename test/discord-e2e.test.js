@@ -4,7 +4,7 @@ const os = require('os'), fs = require('fs'), path = require('path'), net = requ
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sincro-ipc2-'));
 if (process.platform !== 'win32') { process.env.XDG_RUNTIME_DIR = dir; process.env.TMPDIR = dir; }
 const sockPath = process.platform === 'win32' ? '\\\\?\\pipe\\discord-ipc-8' : path.join(dir, 'discord-ipc-0');
-process.env.DISCORD_CLIENT_ID = '999';
+process.env.DISCORD_PRESENCE = '1'; // sin DISCORD_CLIENT_ID: usa el ID incluido
 process.env.DISCORD_MIN_INTERVAL_MS = '0';
 process.env.PUBLIC_URL = 'https://ejemplo.trycloudflare.com';
 process.env.SINCRO_PACKS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sincro-packs-'));
@@ -50,6 +50,7 @@ const ok = (c, l) => { assert.ok(c, l); n++; console.log('  ✓', l); };
   ok(a.assets.large_image === 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', 'miniatura del video');
   ok(a.timestamps && a.timestamps.start <= Math.floor(Date.now() / 1000), 'hora de inicio en segundos');
   ok(a.buttons.length === 2 && a.buttons[0].url.startsWith('https://ejemplo.trycloudflare.com/#') && a.buttons[1].url.includes('github.com'), 'botones: unirse a la sala + GitHub');
+  ok(a.assets.small_image.endsWith('/docs/icon.png'), 'icono de Sincro como imagen chica')
   ok(a.party.size[0] === 1, 'party con 1 persona');
   send({ type: 'pause' });
   await sleep(300);

@@ -1182,9 +1182,13 @@ const PRESENCE_TEXT = {
 };
 const presenceLang = () => PRESENCE_TEXT[String(process.env.DISCORD_LANG || 'es').toLowerCase()] || PRESENCE_TEXT.es;
 
-const discord = process.env.DISCORD_CLIENT_ID
+// Application ID público de "Sincro" (no es un secreto). Con DISCORD_PRESENCE=1 alcanza; DISCORD_CLIENT_ID permite usar otra aplicación propia.
+const DISCORD_DEFAULT_ID = '1576340436899995718';
+const ICON_URL = process.env.DISCORD_ICON_URL || 'https://raw.githubusercontent.com/Santiago64/Sincro-Music/main/docs/icon.png';
+const discordId = process.env.DISCORD_CLIENT_ID || (process.env.DISCORD_PRESENCE === '1' ? DISCORD_DEFAULT_ID : '');
+const discord = discordId
   ? createDiscordPresence({
-      clientId: process.env.DISCORD_CLIENT_ID,
+      clientId: discordId,
       log: (m) => console.log(m),
       minIntervalMs: process.env.DISCORD_MIN_INTERVAL_MS != null ? Number(process.env.DISCORD_MIN_INTERVAL_MS) : undefined,
       retryMs: process.env.DISCORD_RETRY_MS != null ? Number(process.env.DISCORD_RETRY_MS) : undefined,
@@ -1211,12 +1215,12 @@ function presenceActivity() {
   buttons.push({ label: T.repo, url: REPO_URL });
   const n = Math.max(1, connectedCount(r));
   const party = { id: crypto.createHash('sha1').update('sincro:' + r.code).digest('hex').slice(0, 16), size: [n, Math.max(n, LIMITS.members)] };
-  if (!r.current) return { type: 0, details: T.idle, state: T.idleState, party, buttons, instance: false };
+  if (!r.current) return { type: 0, details: T.idle, state: T.idleState, assets: { large_image: ICON_URL, large_text: 'Sincro' }, party, buttons, instance: false };
   const act = {
     type: 2, // "Escuchando"
     details: String(r.current.title || 'YouTube').slice(0, 128),
     state: r.playing ? T.playing : T.paused,
-    assets: { large_image: `https://i.ytimg.com/vi/${r.current.videoId}/hqdefault.jpg`, large_text: String(r.current.title || 'YouTube').slice(0, 128) },
+    assets: { large_image: `https://i.ytimg.com/vi/${r.current.videoId}/hqdefault.jpg`, large_text: String(r.current.title || 'YouTube').slice(0, 128), small_image: ICON_URL, small_text: 'Sincro' },
     party,
     buttons,
     instance: false,

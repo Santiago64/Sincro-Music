@@ -50,7 +50,8 @@ Everything is optional. Copy `.env.example` to `.env`:
 | `SEARCH_ACCESS_CODES` | `name:code,...` (min. 8 chars). Search only works with a code |
 | `SEARCH_PUBLIC=1` | Open search to everyone (quota runs out fast) |
 | `SEARCH_DAILY_MAX` | Own daily cap (default 90) |
-| `DISCORD_CLIENT_ID` | Enables Discord Rich Presence (see below) |
+| `DISCORD_PRESENCE=1` | Enables Discord Rich Presence using the built-in "Sincro" app (see below) |
+| `DISCORD_CLIENT_ID` | Optional: use your own Discord application instead |
 | `DISCORD_LANG` / `DISCORD_JOIN_PRIVATE=1` | Activity language (`es`/`en`) / show the Join button for private rooms too |
 | `LOCAL_OWNER_SEARCH=0` | By default, opening the app from the host PC via `http://localhost:PORT` needs no search code; set 0 to disable |
 
@@ -62,7 +63,7 @@ Shows on **your Discord profile** that you are on Sincro and what you are listen
 
 The server talks to the **Discord desktop app on the same PC** over its local IPC channel (no login or token). So Discord desktop must be running on the machine hosting the server, and only the person opening Sincro via `http://localhost:PORT` is tracked (guests coming through the tunnel never change your status).
 
-Setup (once): create an application at https://discord.com/developers/applications named **Sincro** → copy its **Application ID** → set `DISCORD_CLIENT_ID` in `.env` / `iniciar.bat` → restart. The console prints `Discord: conectado como ...`. Make sure *Settings → Activity Privacy → Share my detected activity* is on. Buttons are visible to other people, not to you. Discord rate-limits updates (~1 per 15 s).
+Setup: set `DISCORD_PRESENCE=1` in `.env` / `iniciar.bat` and restart; the console prints `Discord: conectado como ...`. Nothing to create: it uses the existing "Sincro" Discord app (override with `DISCORD_CLIENT_ID`). Make sure *Settings → Activity Privacy → Share my detected activity* is on. Buttons are visible to other people, not to you. Discord rate-limits updates (~1 per 15 s).
 
 ## Emotes, GIFs and the emote folder
 
