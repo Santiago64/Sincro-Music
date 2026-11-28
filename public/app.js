@@ -1121,10 +1121,16 @@ async function loadConfig() {
     S.ownerCanToggle = !!c.ownerCanToggle;
     S.guestsOpen = !!c.guestsOpen;
     S.publicUrl = c.publicUrl || '';
+    S.discordCan = !!c.discordCanToggle;
+    S.discordOn = !!c.discordOn;
+    S.discordConnected = !!c.discordConnected;
   } catch { S.searchEnabled = false; S.needsCode = false; }
   updateAddPlaceholder();
   $('#owner-search').classList.toggle('hidden', !S.ownerCanToggle);
   $('#set-guest-search').checked = !!S.guestsOpen;
+  $('#owner-discord').classList.toggle('hidden', !S.discordCan);
+  $('#set-discord').checked = !!S.discordOn;
+  $('#discord-note').textContent = t(S.discordOn && !S.discordConnected ? 'settings.discordWaiting' : 'settings.discordNote');
   await applyHashKey();
 }
 /** Si llegó un código en el link (#k=...), lo valida y lo guarda como si lo hubiera escrito. */
@@ -1410,6 +1416,15 @@ function init() {
     if (!r.ok) { e.target.checked = !want; return toast(t('settings.guestSearchFail'), 'error'); }
     S.guestsOpen = r.guestsOpen;
     toast(t(r.guestsOpen ? 'settings.guestSearchOn' : 'settings.guestSearchOff'));
+  });
+  $('#set-discord').addEventListener('change', async (e) => {
+    const want = e.target.checked;
+    let r = { ok: false };
+    try { r = await (await fetch('/api/discord?on=' + (want ? 1 : 0), { method: 'POST', cache: 'no-store' })).json(); } catch {}
+    if (!r.ok) { e.target.checked = !want; return toast(t('settings.discordFail'), 'error'); }
+    S.discordOn = r.on;
+    toast(t(r.on ? 'settings.discordOn' : 'settings.discordOff'));
+    setTimeout(loadConfig, 1500); // para mostrar si ya conectó con Discord
   });
   $('#btn-settings').addEventListener('click', () => loadConfig());
   $('#set-everyone').addEventListener('change', (e) => send({ type: 'settings', everyoneQueue: e.target.checked }));

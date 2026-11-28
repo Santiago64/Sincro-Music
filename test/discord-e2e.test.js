@@ -4,7 +4,7 @@ const os = require('os'), fs = require('fs'), path = require('path'), net = requ
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sincro-ipc2-'));
 if (process.platform !== 'win32') { process.env.XDG_RUNTIME_DIR = dir; process.env.TMPDIR = dir; }
 const sockPath = process.platform === 'win32' ? '\\\\?\\pipe\\discord-ipc-8' : path.join(dir, 'discord-ipc-0');
-process.env.DISCORD_PRESENCE = '1'; // sin DISCORD_CLIENT_ID: usa el ID incluido
+process.env.SINCRO_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sincro-data-')); // se enciende desde el botón (API), sin variables
 process.env.DISCORD_MIN_INTERVAL_MS = '0';
 process.env.PUBLIC_URL = 'https://ejemplo.trycloudflare.com';
 process.env.SINCRO_PACKS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sincro-packs-'));
@@ -31,10 +31,19 @@ const ok = (c, l) => { assert.ok(c, l); n++; console.log('  ✓', l); };
 
 (async () => {
   await new Promise((r) => fake.listen(sockPath, r));
-  const { server, discord } = require('../server');
-  ok(discord, 'el servidor crea la presencia si hay DISCORD_CLIENT_ID');
+  const { server, getDiscord } = require('../server');
+  ok(!getDiscord(), 'apagado por defecto');
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
+  const http = require('http');
+  const call = (method, p, headers = {}) => new Promise((res, rej) => { const q = http.request({ host: '127.0.0.1', port, path: p, method, headers }, (r) => { let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => res(JSON.parse(b))); }); q.on('error', rej); q.end(); });
+  let c = await call('GET', '/api/config');
+  ok(c.discordCanToggle === true && c.discordOn === false, 'config: el dueño puede prenderlo y está apagado');
+  c = await call('GET', '/api/config', { 'x-forwarded-for': '1.2.3.4' });
+  ok(c.discordCanToggle === false, 'config: por el túnel no se puede');
+  ok((await call('POST', '/api/discord?on=1', { 'cf-connecting-ip': '1.2.3.4' })).ok === false && !getDiscord(), 'por el túnel no puede prenderlo');
+  ok((await call('POST', '/api/discord?on=1')).ok === true && !!getDiscord(), 'el dueño lo prende con el botón');
+  ok(JSON.parse(fs.readFileSync(path.join(process.env.SINCRO_DATA_DIR, 'settings.json'), 'utf8')).discord === true, 'queda guardado en data/settings.json');
   const ws = new (require('ws'))(`ws://127.0.0.1:${port}/ws`);
   await new Promise((r) => ws.on('open', r));
   const send = (o) => ws.send(JSON.stringify(o));
@@ -59,6 +68,7 @@ const ok = (c, l) => { assert.ok(c, l); n++; console.log('  ✓', l); };
   send({ type: 'leave' });
   await sleep(300);
   ok(acts[acts.length - 1] === null, 'al salir de la sala se quita la actividad');
+  ok((await call('POST', '/api/discord?on=0')).on === false && !getDiscord(), 'el dueño lo apaga con el botón');
   console.log(`\n${n} pruebas OK`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

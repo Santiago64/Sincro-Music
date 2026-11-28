@@ -266,7 +266,7 @@ const eq = (a, b, label) => { assert.deepStrictEqual(a, b, label); passed++; con
 
   const getJsonA = (p) => getJson(p, { 'x-access-code': 'codigo-ana-123' });
   console.log('buscador');
-  eq(await getJson('/api/config'), { search: true, needsCode: true, ownerCanToggle: false, guestsOpen: false, publicUrl: '' }, 'con API key y códigos, la búsqueda está activa pero pide código');
+  eq(await getJson('/api/config'), { search: true, needsCode: true, ownerCanToggle: false, guestsOpen: false, discordCanToggle: true, discordOn: false, discordConnected: false, publicUrl: '' }, 'con API key y códigos, la búsqueda está activa pero pide código');
   eq((await getJson('/api/search?q=Hola%20Mundo')).error, 'auth', 'sin código de acceso no se puede buscar');
   eq((await getJson('/api/search?q=Hola%20Mundo', { 'x-access-code': 'codigo-mal-123' })).error, 'auth', 'con código incorrecto tampoco');
   ok(apiSearchCalls === 0, 'los intentos sin código no gastan cuota de YouTube');

@@ -63,7 +63,9 @@ Shows on **your Discord profile** that you are on Sincro and what you are listen
 
 The server talks to the **Discord desktop app on the same PC** over its local IPC channel (no login or token). So Discord desktop must be running on the machine hosting the server, and only the person opening Sincro via `http://localhost:PORT` is tracked (guests coming through the tunnel never change your status).
 
-Setup: set `DISCORD_PRESENCE=1` in `.env` / `iniciar.bat` and restart; the console prints `Discord: conectado como ...`. Nothing to create: it uses the existing "Sincro" Discord app (override with `DISCORD_CLIENT_ID`). Make sure *Settings → Activity Privacy → Share my detected activity* is on. Buttons are visible to other people, not to you. Discord rate-limits updates (~1 per 15 s).
+Setup: open Sincro via `http://localhost:3000`, join a room, click **⚙️ Sala** (room settings) and tick **"Show what I listen to on my Discord profile"**. It is saved in `data/settings.json` (git-ignored). Nothing to create: it uses the existing "Sincro" Discord app (override with `DISCORD_CLIENT_ID`; or skip the button with `DISCORD_PRESENCE=1`). Make sure *Settings → Activity Privacy → Share my detected activity* is on. Buttons are visible to other people, not to you. Discord rate-limits updates (~1 per 15 s).
+
+See [Terms](docs/TERMINOS.md) and [Privacy Policy](docs/PRIVACIDAD.md).
 
 ## Emotes, GIFs and the emote folder
 

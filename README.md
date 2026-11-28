@@ -98,7 +98,7 @@ Cómo funciona: el servidor le habla al **programa de Discord de escritorio de l
 - Discord de escritorio tiene que estar abierto en la PC donde corre el servidor (la app web de Discord no sirve).
 - Solo sigue **tu** actividad: la de la persona que abre Sincro por `http://localhost:3000`. Los invitados que entran por el túnel no cambian tu estado.
 
-Para activarlo: agregá `set DISCORD_PRESENCE=1` a tu `iniciar.bat` (o `DISCORD_PRESENCE=1` en el `.env`) y reiniciá el servidor. En la consola tiene que salir `Discord: conectado como ...`. Usa la aplicación "Sincro" ya creada, no tenés que crear nada. En Discord, **Ajustes → Privacidad de actividad → Compartir mi actividad detectada** tiene que estar activado. Después abrí Sincro por `http://localhost:3000`, entrá a una sala y poné un tema.
+Para activarlo: abrí Sincro por `http://localhost:3000`, entrá a una sala, tocá **⚙️ Sala** y marcá **"Mostrar lo que escucho en mi perfil de Discord"**. Queda guardado en `data/settings.json` (no se sube a GitHub), así que no hay que repetirlo. Usa la aplicación "Sincro" ya creada: no tenés que crear nada. Tené abierto Discord de escritorio y, en Discord, **Ajustes → Privacidad de actividad → Compartir mi actividad detectada** activado. (Alternativa sin botón: `DISCORD_PRESENCE=1` en el `.env` o en `iniciar.bat`.)
 
 ¿Querés usar tu propia aplicación de Discord (otro nombre/ícono)? Creala en https://discord.com/developers/applications y poné su Application ID en `DISCORD_CLIENT_ID`. El ícono que usa Sincro está en `docs/icon.png`.
 
@@ -177,6 +177,9 @@ Sin build ni frameworks: se edita un archivo y se recarga el navegador.
 Soundboard (efectos de sonido en la sala, pensado para rol), bibliotecas de packs (emotes, sonidos, fondos y fuentes cargados de una carpeta), votar para saltar canción, moderar chat (silenciar) y soporte de otras plataformas (SoundCloud primero). ¡Se aceptan ideas y PRs! Ver [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Aviso legal y uso responsable
+
+Documentos: [Términos del servicio](docs/TERMINOS.md) · [Política de privacidad](docs/PRIVACIDAD.md).
+
 
 - Sincro **no está afiliado ni respaldado por YouTube ni Google**. Reproduce videos con el reproductor oficial incrustado (IFrame API) y la búsqueda usa la YouTube Data API con **tu propia clave**. Quien hospeda es responsable de cumplir las [condiciones de YouTube](https://www.youtube.com/t/terms) y de la API.
 - No se descarga, graba ni retransmite audio: cada persona ve el video en su navegador.

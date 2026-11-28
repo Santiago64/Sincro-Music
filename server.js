@@ -1043,6 +1043,9 @@ const server = http.createServer((req, res) => {
       needsCode: mode === 'private' && !isLocalOwner(req),
       ownerCanToggle: !!process.env.YOUTUBE_API_KEY && process.env.SEARCH_PUBLIC !== '1' && isLocalOwner(req),
       guestsOpen: searchOpenForGuests,
+      discordCanToggle: isLocalRequest(req),
+      discordOn: !!discord,
+      discordConnected: !!(discord && discord.status().connected),
       publicUrl,
     }));
     return;
@@ -1053,6 +1056,15 @@ const server = http.createServer((req, res) => {
     if (req.method !== 'POST' || !process.env.YOUTUBE_API_KEY || process.env.SEARCH_PUBLIC === '1' || !isLocalOwner(req)) return res.end(JSON.stringify({ ok: false }));
     searchOpenForGuests = url.searchParams.get('open') === '1';
     return res.end(JSON.stringify({ ok: true, guestsOpen: searchOpenForGuests }));
+  }
+  if (url.pathname === '/api/discord') {
+    // solo el dueño (navegador en la misma PC, por localhost) puede prender o apagar la actividad de Discord
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    if (req.method !== 'POST' || !isLocalRequest(req)) return res.end(JSON.stringify({ ok: false }));
+    const on = url.searchParams.get('on') === '1';
+    setDiscord(on);
+    writeSettings({ ...readSettings(), discord: on });
+    return res.end(JSON.stringify({ ok: true, on }));
   }
   if (url.pathname === '/api/search-auth') {
     const ip = clientIp(req);
@@ -1185,15 +1197,27 @@ const presenceLang = () => PRESENCE_TEXT[String(process.env.DISCORD_LANG || 'es'
 // Application ID público de "Sincro" (no es un secreto). Con DISCORD_PRESENCE=1 alcanza; DISCORD_CLIENT_ID permite usar otra aplicación propia.
 const DISCORD_DEFAULT_ID = '1576340436899995718';
 const ICON_URL = process.env.DISCORD_ICON_URL || 'https://raw.githubusercontent.com/Santiago64/Sincro-Music/main/docs/icon.png';
-const discordId = process.env.DISCORD_CLIENT_ID || (process.env.DISCORD_PRESENCE === '1' ? DISCORD_DEFAULT_ID : '');
-const discord = discordId
-  ? createDiscordPresence({
-      clientId: discordId,
+const DATA_DIR = process.env.SINCRO_DATA_DIR || path.join(__dirname, 'data'); // está en .gitignore
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const readSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) || {}; } catch { return {}; } };
+const writeSettings = (o) => { try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(o)); } catch (e) { console.log('No pude guardar la configuración:', e.message); } };
+
+const discordId = () => process.env.DISCORD_CLIENT_ID || DISCORD_DEFAULT_ID;
+let discord = null;
+function setDiscord(on) {
+  if (on && !discord) {
+    discord = createDiscordPresence({
+      clientId: discordId(),
       log: (m) => console.log(m),
       minIntervalMs: process.env.DISCORD_MIN_INTERVAL_MS != null ? Number(process.env.DISCORD_MIN_INTERVAL_MS) : undefined,
       retryMs: process.env.DISCORD_RETRY_MS != null ? Number(process.env.DISCORD_RETRY_MS) : undefined,
-    })
-  : null;
+    });
+    refreshPresence();
+  } else if (!on && discord) {
+    discord.close();
+    discord = null;
+  }
+}
 
 /** La sala en la que está el dueño del servidor (su conexión llegó directo por localhost). */
 function ownerRoom() {
@@ -1232,7 +1256,9 @@ function presenceActivity() {
 function refreshPresence() {
   if (discord) discord.update(presenceActivity());
 }
-if (discord) setInterval(refreshPresence, 5000).unref();
+setInterval(refreshPresence, 5000).unref();
+// Se enciende con el botón de ⚙️ Sala (queda guardado en data/settings.json) o con DISCORD_PRESENCE=1 / DISCORD_CLIENT_ID en el entorno.
+if (process.env.DISCORD_PRESENCE === '1' || process.env.DISCORD_CLIENT_ID || readSettings().discord === true) setDiscord(true);
 
 
 wss.on('connection', (ws, req) => {
@@ -1297,4 +1323,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { discord, presenceActivity, server, rooms, parseVideoId, parseEmote, idsFromPlaylistHtml, cleanPublicUrl, packEmotes, loadPackEmotes, packFiles, packList, loadPacks };
+module.exports = { setDiscord, getDiscord: () => discord, presenceActivity, server, rooms, parseVideoId, parseEmote, idsFromPlaylistHtml, cleanPublicUrl, packEmotes, loadPackEmotes, packFiles, packList, loadPacks };
