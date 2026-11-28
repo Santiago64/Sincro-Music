@@ -1,6 +1,8 @@
 'use strict';
 // Prueba end-to-end del protocolo con varios clientes WebSocket reales.
 process.env.GRACE_MS = '400';
+const PK_ROOT = require('fs').mkdtempSync(require('os').tmpdir() + '/sincro-packs-');
+process.env.SINCRO_PACKS_DIR = PK_ROOT; // carpeta de packs de prueba
 process.env.YOUTUBE_API_KEY = 'test-key';
 process.env.SEARCH_DAILY_MAX = '3';
 process.env.LOCAL_OWNER_SEARCH = '0'; // los clientes de prueba son locales: se simula un visitante remoto salvo en el bloque "dueño"
@@ -27,7 +29,7 @@ global.fetch = async (url) => {
   return { status: 200, ok: true, json: async () => ({ title: 'Canción ' + id }) };
 };
 
-const { server, rooms, parseVideoId, idsFromPlaylistHtml, cleanPublicUrl, packEmotes } = require('../server');
+const { server, rooms, parseVideoId, idsFromPlaylistHtml, cleanPublicUrl, packEmotes, packFiles, loadPacks, loadPackEmotes, packList } = require('../server');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const httpGet = require('http').get;
@@ -463,7 +465,7 @@ const eq = (a, b, label) => { assert.deepStrictEqual(a, b, label); passed++; con
 
   console.log('carpeta de emotes (packs)');
   const gbuf = mkGif(32, 32);
-  packEmotes.set('del_pack', { name: 'del_pack', buf: gbuf, ext: 'gif', v: 'p1', by: 'pack', shared: true });
+  require('fs').writeFileSync(PK_ROOT + '/emotes/del_pack.gif', gbuf); // se toma sola al crear la sala (sin reiniciar)
   const PK = await new Client('Pack').open();
   PK.create({ name: 'Con pack', public: false });
   await sleep(150);
@@ -473,7 +475,75 @@ const eq = (a, b, label) => { assert.deepStrictEqual(a, b, label); passed++; con
   ok(!PK.room.emotes.some((e) => e.name === 'del_pack') && packEmotes.has('del_pack'), 'borrarlo en una sala no lo borra de la carpeta ni de otras salas');
   PK.send({ type: 'leave' });
   await sleep(100);
-  packEmotes.delete('del_pack');
+  require('fs').rmSync(PK_ROOT + '/emotes/del_pack.gif');
+  loadPackEmotes();
+
+  console.log('nombres de archivos de packs y avisos');
+  const fsx = require('fs');
+  const pngb = Buffer.alloc(40); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(pngb); pngb.write('IHDR', 12, 'latin1'); pngb.writeUInt32BE(64, 16); pngb.writeUInt32BE(64, 20);
+  const bigPng = Buffer.concat([pngb, Buffer.alloc(2.5 * 1024 * 1024)]);
+  const webp = Buffer.alloc(40); webp.write('RIFF', 0, 'latin1'); webp.write('WEBP', 8, 'latin1'); webp.write('VP8X', 12, 'latin1'); webp.writeUIntLE(99, 24, 3); webp.writeUIntLE(99, 27, 3);
+  fsx.writeFileSync(PK_ROOT + '/emotes/Mi-Emote Raro.png', pngb);
+  fsx.writeFileSync(PK_ROOT + '/emotes/pesado.png', bigPng);
+  fsx.writeFileSync(PK_ROOT + '/emotes/baila.webp', webp);
+  fsx.writeFileSync(PK_ROOT + '/emotes/nota.doc', 'x');
+  fsx.writeFileSync(PK_ROOT + '/sounds/Awkward-Cricket Sound.mp3', 'ID3x');
+  fsx.writeFileSync(PK_ROOT + '/backgrounds/rock meme.webp', 'RIFFxxxxWEBP');
+  loadPacks(); loadPackEmotes();
+  eq([...packEmotes.keys()].sort(), ['baila', 'mi_emote_raro'], 'los nombres con guiones, espacios y mayúsculas se arreglan solos; el WebP se acepta');
+  eq([...packFiles.sounds.keys()], ['awkward_cricket_sound'], 'el sonido con guiones se carga como awkward_cricket_sound');
+  eq([...packFiles.backgrounds.keys()], ['rock_meme'], 'el fondo con espacio se carga como rock_meme');
+  const iss = packList().issues.map((x) => x.file).sort();
+  eq(iss, ['nota.doc', 'pesado.png'], 'los archivos ignorados se informan con su motivo (pesado y formato no soportado)');
+  ok(packList().issues.find((x) => x.file === 'pesado.png').why.includes('2 MB'), 'el aviso del PNG pesado dice cuál es el límite');
+  fsx.rmSync(PK_ROOT + '/emotes/pesado.png'); fsx.rmSync(PK_ROOT + '/emotes/nota.doc');
+  loadPacks(); loadPackEmotes();
+  eq(packList().issues.length, 0, 'al corregir los archivos los avisos desaparecen sin reiniciar');
+  for (const f of fsx.readdirSync(PK_ROOT + '/emotes')) fsx.rmSync(PK_ROOT + '/emotes/' + f);
+  for (const k of ['sounds', 'backgrounds']) for (const f of fsx.readdirSync(PK_ROOT + '/' + k)) fsx.rmSync(PK_ROOT + '/' + k + '/' + f);
+  loadPacks(); loadPackEmotes();
+
+  console.log('packs de sonidos, fondos y tipografías');
+  const fs2 = require('fs');
+  fs2.writeFileSync(PK_ROOT + '/sounds/beep.mp3', Buffer.from('ID3fake'));
+  fs2.writeFileSync(PK_ROOT + '/backgrounds/fondo1.jpg', Buffer.from('jpgfake'));
+  fs2.writeFileSync(PK_ROOT + '/fonts/letra1.woff2', Buffer.from('wofffake'));
+  loadPacks();
+  const lst = await new Promise((resolve) => httpGet(`http://127.0.0.1:${port}/api/packs`, (r) => { let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => resolve(JSON.parse(b))); }));
+  eq([lst.sounds[0].name, lst.backgrounds[0].name, lst.fonts[0].name], ['beep', 'fondo1', 'letra1'], '/api/packs lista sonidos, fondos y tipografías');
+  const snd = await new Promise((resolve) => httpGet(`http://127.0.0.1:${port}/packs/sounds/beep.mp3`, (r) => { const c = []; r.on('data', (d) => c.push(d)); r.on('end', () => resolve([r.statusCode, r.headers['content-type'], Buffer.concat(c).toString()])); }));
+  eq(snd, [200, 'audio/mpeg', 'ID3fake'], 'se sirve el archivo del pack con su tipo');
+  const bad = await new Promise((resolve) => httpGet(`http://127.0.0.1:${port}/packs/sounds/..%2fserver.js`, (r) => { r.resume(); resolve(r.statusCode); }));
+  ok(bad === 404 || bad === 400, 'no se puede salir de la carpeta de packs');
+  const bad2 = await new Promise((resolve) => httpGet(`http://127.0.0.1:${port}/packs/sounds/noexiste.mp3`, (r) => { r.resume(); resolve(r.statusCode); }));
+  eq(bad2, 404, 'un sonido que no está en packs da 404');
+  const S1 = await new Client('Sonia').open();
+  const S2 = await new Client('Saul').open();
+  S1.create({ name: 'Con sonidos', public: false });
+  await sleep(150);
+  S2.join(S1.room.code);
+  await sleep(150);
+  S1.send({ type: 'sound', name: 'beep' });
+  await sleep(100);
+  const sm = S2.last('sound');
+  ok(sm && sm.name === 'beep' && sm.nick === 'Sonia' && sm.ext === 'mp3', 'el soundboard llega a todos los de la sala');
+  const nS = S2.msgs.filter((m) => m.type === 'sound').length;
+  S1.send({ type: 'sound', name: '../../etc/passwd' });
+  S1.send({ type: 'sound', name: 'noexiste' });
+  await sleep(100);
+  eq(S2.msgs.filter((m) => m.type === 'sound').length, nS, 'un sonido que no existe en packs no se envía');
+  const th = { bg: '#0f1117', panel: '#181b24', text: '#e8eaf0', accent: '#7c5cff', accent2: '#ff5c8a' };
+  S1.send({ type: 'theme', theme: { ...th, bgImage: 'fondo1', font: 'letra1' } });
+  await sleep(100);
+  eq([S2.room.theme.bgImage, S2.room.theme.font], ['fondo1', 'letra1'], 'el host aplica fondo y tipografía de la carpeta a toda la sala');
+  S1.send({ type: 'theme', theme: { ...th, bgImage: 'inventado', font: '../x' } });
+  await sleep(100);
+  eq([S2.room.theme.bgImage, S2.room.theme.font], [undefined, undefined], 'un fondo o tipografía que no existe en packs se descarta');
+  S2.send({ type: 'leave' });
+  S1.send({ type: 'leave' });
+  await sleep(100);
+  fs2.rmSync(PK_ROOT + '/sounds/beep.mp3'); fs2.rmSync(PK_ROOT + '/backgrounds/fondo1.jpg'); fs2.rmSync(PK_ROOT + '/fonts/letra1.woff2');
+  loadPacks();
 
   console.log('sala vacía');
   B2.send({ type: 'leave' });

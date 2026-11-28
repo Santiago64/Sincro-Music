@@ -17,3 +17,7 @@ data/
 Thumbs.db
 .vscode/
 .idea/
+packs/sounds/*
+packs/backgrounds/*
+packs/fonts/*
+packs/emotes/*

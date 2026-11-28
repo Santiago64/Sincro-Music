@@ -62,7 +62,8 @@ Para actualizar la app: Ctrl + C en el servidor, reemplazá los archivos del pro
 ## Emotes, GIFs y carpeta de emotes
 
 - Los emotes pueden ser **PNG** (se achican solos) o **GIF animados** (hasta 300 KB y 512 px de lado; si pesa más, achicalo en ezgif.com). Se usan en el chat escribiendo `:nombre:` y como reacciones sobre el video.
-- **Carpeta `packs/emotes/`:** poné ahí tus `.png` y `.gif` (el nombre del archivo es el nombre del emote) y se cargan solos en **cada sala nueva**, sin subirlos de a uno. Se leen al iniciar el servidor. Tus imágenes no se suben a GitHub. Más detalle en `packs/emotes/LEEME.txt`.
+- **Carpeta `packs/`:** poné tus archivos y se cargan solos en **cada sala**, sin subirlos de a uno (no hace falta reiniciar). `packs/emotes` (PNG/GIF), `packs/sounds` (soundboard 🔊 para toda la sala), `packs/backgrounds` (fondos) y `packs/fonts` (tipografías); fondos y tipografías se eligen en **Estilo**. Tus archivos no se suben a GitHub. Detalle y límites en `packs/LEEME.txt`.
+- **Menciones:** escribí `@nick` (o `@todos`) en el chat: se resalta y le suena un aviso a quien mencionás. Al escribir `@` se sugieren los nombres de la sala (Tab completa).
 - **Botón "Link" de la sala:** desde `localhost` copia la dirección pública del túnel (la avisa `tunel.ps1` al abrirse, o la definís con `PUBLIC_URL` en el `.env`) en vez de `localhost`.
 - **Playlists:** se leen en el servidor (con la API de YouTube si hay clave; si no, desde la página pública de la playlist). Los "Mix" automáticos (`RD...`) y las playlists privadas no se pueden leer.
 
@@ -88,6 +89,27 @@ docker run -p 3000:3000 --env-file .env sincro
 ### Configuración (`.env`)
 
 Copiá `.env.example` como `.env` y completá lo que necesites (todo es opcional). En Windows también podés usar `iniciar-EJEMPLO.bat` → `iniciar.bat`. Esos archivos **están en `.gitignore`**: tus claves nunca se suben al repo.
+
+## Discord Rich Presence (opcional)
+
+Muestra en **tu perfil de Discord** que estás en Sincro y qué estás escuchando (título, miniatura, tiempo, cuántos hay en la sala), con un botón para que tus amigos se unan y otro a este repo. Sirve también para que Sincro se vea en tu perfil.
+
+Cómo funciona: el servidor le habla al **programa de Discord de escritorio de la misma PC** (no hace falta clave ni login, y no sale nada de tu PC salvo lo que Discord ya muestra). Por eso:
+- Discord de escritorio tiene que estar abierto en la PC donde corre el servidor (la app web de Discord no sirve).
+- Solo sigue **tu** actividad: la de la persona que abre Sincro por `http://localhost:3000`. Los invitados que entran por el túnel no cambian tu estado.
+
+Pasos (una sola vez):
+1. Entrá a https://discord.com/developers/applications → **New Application** → ponele de nombre **Sincro** (ese nombre es el que se ve en el perfil como "Escuchando Sincro").
+2. En **General Information** copiá el **Application ID**.
+3. Pegalo en tu `iniciar.bat` (`set DISCORD_CLIENT_ID=...`) o en el `.env` (ver `.env.example`) y reiniciá el servidor. En la consola debe aparecer `Discord: conectado como ...`.
+4. En Discord: **Ajustes → Privacidad de actividad → Compartir mi actividad detectada** activado.
+5. Abrí Sincro por `http://localhost:3000`, entrá a una sala y poné un tema.
+
+Notas:
+- Los botones los ven los demás, **no vos** (es cosa de Discord). "Unirme a la sala" aparece solo en salas públicas y si el túnel ya está activo; en salas privadas se activa con `DISCORD_JOIN_PRIVATE=1`.
+- Discord limita las actualizaciones (≈1 cada 15 s): al saltar de tema rápido puede tardar unos segundos en cambiar.
+- La miniatura sale de YouTube. Si querés un ícono propio de la app, subilo en **Rich Presence → Art Assets** (opcional).
+- Si en la consola dice que no encuentra Discord, abrilo: el servidor reintenta solo cada 15 s.
 
 ## Buscador por nombre (opcional)
 
@@ -130,6 +152,7 @@ Cómo cuida el cupo: guarda en memoria cada búsqueda 24 h (repetirla no gasta),
 iniciar-todo.bat     Windows: abre servidor + túnel y copia la dirección para compartir
 tunel.ps1            lo usa iniciar-todo.bat
 server.js            servidor: salas, permisos, sincronización, chat (solo depende de "ws")
+discord-presence.js  Rich Presence de Discord (opcional, sin dependencias)
 public/index.html    pantallas
 public/style.css     estilos y temas (variables CSS)
 public/app.js        cliente: reproductor, cola, chat, reacciones, estilos, emotes

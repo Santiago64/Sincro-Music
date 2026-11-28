@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/protocol.test.js",
+    "test": "node test/protocol.test.js && node test/discord.test.js && node test/discord-e2e.test.js",
     "test:ui": "node test/ui.test.js"
   },
   "engines": {

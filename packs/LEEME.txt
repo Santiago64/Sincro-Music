@@ -1,0 +1,18 @@
+CARPETA DE PACKS (se cargan solos en cada sala; no hace falta subir nada de a uno)
+
+El servidor crea estas subcarpetas al iniciar. Poné tus archivos adentro (los emotes se toman al crear una sala nueva; el resto al abrir el panel; no hace falta reiniciar).
+El nombre del archivo es el nombre del recurso. Los guiones, espacios, tildes y mayusculas se arreglan solos
+("Mi-Emote Raro.png" se usa como :mi_emote_raro:). Si un archivo se ignora, la app te dice por que
+(en el dialogo de emotes, en el boton del parlante o en Estilo).
+
+  packs/emotes/       .png, .gif o .webp (hasta 1024 px y 2 MB; no hace falta achicarlos)
+                      pepe_baila.gif  ->  se escribe  :pepe_baila:  en el chat. Maximo 25.
+  packs/sounds/       .mp3 .ogg .wav .m4a (hasta 600 KB cada uno, maximo 40)
+                      Aparecen en el boton del soundboard de la sala (el boton con el parlante).
+  packs/backgrounds/  .png .jpg .webp .gif (hasta 2 MB, maximo 20)
+                      El host o los admins los eligen en Estilo > Fondo.
+  packs/fonts/        .woff2 .woff .ttf .otf (hasta 800 KB, maximo 12)
+                      Se eligen en Estilo > Tipografia.
+
+Tus archivos se quedan en tu PC: el .gitignore los deja afuera de GitHub. Este LEEME si se sube.
+Respeta los derechos de autor: usa sonidos, imagenes y tipografias que puedas compartir.

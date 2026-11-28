@@ -151,8 +151,11 @@
           <h3 data-i18n="chat.title"></h3>
           <div id="chat-log"></div>
           <div id="emote-picker" class="emote-picker hidden"></div>
+          <div id="sound-picker" class="sound-picker hidden"></div>
+          <div id="mention-list" class="mention-list hidden"></div>
           <form id="chat-form" autocomplete="off">
             <button type="button" id="btn-emote" class="mini" data-i18n-title="emote.btnTitle" data-i18n="emote.btn"></button>
+            <button type="button" id="btn-sound" class="mini" data-i18n-title="sound.btnTitle" data-i18n="sound.btn"></button>
             <input id="chat-input" maxlength="300" data-i18n-placeholder="chat.placeholder">
             <button class="primary" data-i18n="chat.send"></button>
           </form>
@@ -173,6 +176,11 @@
       <label><span data-i18n="theme.accent1"></span> <input type="color" data-k="accent"></label>
       <label><span data-i18n="theme.accent2"></span> <input type="color" data-k="accent2"></label>
     </div>
+    <div class="color-grid" id="pack-theme">
+      <label><span data-i18n="theme.bgImage"></span> <select id="theme-bgimg"></select></label>
+      <label><span data-i18n="theme.font"></span> <select id="theme-font"></select></label>
+    </div>
+    <p id="pack-theme-issues" class="warn hidden"></p>
     <p class="muted" style="font-size:13px;margin:0 0 8px" data-i18n-html="theme.note"></p>
     <p id="theme-warn" class="warn hidden" data-i18n="theme.warn"></p>
     <h4 class="sect" data-i18n="chat.section"></h4>
@@ -215,6 +223,7 @@
       <label class="field"><span data-i18n="emote.name"></span> <input id="emote-name" maxlength="20" data-i18n-placeholder="emote.namePh" autocomplete="off" spellcheck="false"></label>
       <button id="emote-upload" class="primary" data-i18n="emote.upload"></button>
     </div>
+    <p id="pack-issues" class="warn hidden"></p>
     <p id="emote-noperm" class="muted hidden" data-i18n="emote.noPerm"></p>
     <ul id="emote-list" class="emote-list"></ul>
     <div class="dialog-actions"><button id="emote-close" class="ghost" data-i18n="theme.close"></button></div>

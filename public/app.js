@@ -109,6 +109,8 @@ const S = {
   pendingQuery: null,
   chat: [],
   emoteDraft: null,
+  packs: { sounds: [], backgrounds: [], fonts: [] },
+  muteSounds: store.get('muteSounds', false),
   sentThemeAt: 0,
 };
 store.set('cid', S.clientId);
@@ -119,8 +121,35 @@ function showView(name) {
   $('#view-room').classList.toggle('hidden', name !== 'room');
 }
 
+/** Fondo y tipografía que vienen de la carpeta packs (opcionales dentro del tema). */
+function applyPackTheme(t) {
+  const root = document.documentElement.style;
+  const bg = t.bgImage && S.packs.backgrounds.find((b) => b.name === t.bgImage);
+  if (bg) root.setProperty('--bgimg', `url("/packs/backgrounds/${bg.name}.${bg.ext}?v=${encodeURIComponent(bg.v)}")`);
+  else root.removeProperty('--bgimg');
+  // capa propia para el fondo: no depende de que style.css esté actualizado
+  let layer = document.getElementById('pack-bg');
+  if (!layer) {
+    layer = document.createElement('div'); layer.id = 'pack-bg';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none;background:center/cover no-repeat';
+    document.body.prepend(layer);
+  }
+  layer.style.backgroundImage = bg ? `url("/packs/backgrounds/${bg.name}.${bg.ext}?v=${encodeURIComponent(bg.v)}")` : 'none';
+  const f = t.font && S.packs.fonts.find((x) => x.name === t.font);
+  let st = document.getElementById('pack-font-style');
+  if (f) {
+    if (!st) { st = document.createElement('style'); st.id = 'pack-font-style'; document.head.append(st); }
+    const css = `@font-face { font-family: "PackFont"; src: url("/packs/fonts/${f.name}.${f.ext}?v=${encodeURIComponent(f.v)}"); font-display: swap; }`;
+    if (st.textContent !== css) st.textContent = css;
+    root.setProperty('--pack-font', '"PackFont"');
+  } else {
+    root.removeProperty('--pack-font');
+    if (st) st.textContent = '';
+  }
+}
 function applyTheme(t) {
   const root = document.documentElement.style;
+  applyPackTheme(t);
   for (const k of ['bg', 'panel', 'text', 'accent', 'accent2']) root.setProperty('--' + k, t[k]);
   // salvavidas: si el texto no se lee sobre el fondo, se usa blanco o negro según corresponda
   if (lowContrast(t)) {
@@ -247,6 +276,7 @@ function onMessage(m) {
       (m.chat || []).forEach(addChat);
       break;
     case 'chat': addChat(m.msg); break;
+    case 'sound': playSound(m); break;
     case 'reaction':
       floatEmoji(m.emoji, m.nick);
       if (S.room) { S.room.reactions = m.counts; renderReactions(); }
@@ -494,22 +524,44 @@ function sysText(msg) {
   if (msg.key === 'playlist' && p.skipped) out += t('sys.playlistSkipped', p);
   return out;
 }
-/** Convierte :nombre: en la imagen del emote si existe en la sala; el resto va como texto (nunca como HTML). */
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Regex que reconoce @nick de la gente de la sala (y @todos). Los nicks más largos van primero. */
+function mentionRegex() {
+  const nicks = ((S.room && S.room.members) || []).map((m) => m.nick).filter(Boolean).sort((a, b) => b.length - a.length).map(escRe);
+  return new RegExp('@(' + [...nicks, 'todos', 'all', 'everyone'].join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
+}
+const isMeMention = (name) => {
+  const n = String(name).toLowerCase();
+  return ['todos', 'all', 'everyone'].includes(n) || n === String((me() || {}).nick || '').toLowerCase();
+};
+/** ¿Este mensaje te menciona (y no lo escribiste vos)? */
+function mentionsMe(msg) {
+  if (!S.room || msg.system || msg.pid === S.you) return false;
+  for (const m of String(msg.text || '').matchAll(mentionRegex())) if (isMeMention(m[1])) return true;
+  return false;
+}
+/** Convierte :nombre: en la imagen del emote y @nick en mención; el resto va como texto (nunca como HTML). */
 function richText(text) {
   const frag = document.createDocumentFragment();
   const emotes = new Map(((S.room && S.room.emotes) || []).map((e) => [e.name, e]));
-  let last = 0;
+  const parts = [];
   for (const m of text.matchAll(/:([a-z0-9_]{2,20}):/g)) {
     const e = emotes.get(m[1]);
-    if (!e) continue;
-    if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
-    frag.append(el('img', { class: 'emote', src: emoteUrl(e), alt: ':' + e.name + ':', title: ':' + e.name + ':' }));
-    last = m.index + m[0].length;
+    if (e) parts.push({ i: m.index, len: m[0].length, node: el('img', { class: 'emote', src: emoteUrl(e), alt: ':' + e.name + ':', title: ':' + e.name + ':' }) });
+  }
+  for (const m of text.matchAll(mentionRegex())) parts.push({ i: m.index, len: m[0].length, node: el('span', { class: 'at' + (isMeMention(m[1]) ? ' me' : ''), text: m[0] }) });
+  parts.sort((a, b) => a.i - b.i);
+  let last = 0;
+  for (const p of parts) {
+    if (p.i < last) continue;
+    if (p.i > last) frag.append(document.createTextNode(text.slice(last, p.i)));
+    frag.append(p.node);
+    last = p.i + p.len;
   }
   if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
   return frag;
 }
-const emoteUrl = (e) => `/emote/${S.room.code}/${e.name}.${e.ext === 'gif' ? 'gif' : 'png'}?v=${encodeURIComponent(e.v)}`;
+const emoteUrl = (e) => `/emote/${S.room.code}/${e.name}.${['gif', 'webp'].includes(e.ext) ? e.ext : 'png'}?v=${encodeURIComponent(e.v)}`;
 
 function appendTo(log, msg, mine) {
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
@@ -518,6 +570,7 @@ function appendTo(log, msg, mine) {
   if (near || mine) log.scrollTop = log.scrollHeight;
 }
 function addChat(msg) {
+  if (S.joined && mentionsMe(msg)) pingMention();
   S.chat.push(msg);
   while (S.chat.length > 200) S.chat.shift();
   const mine = !!(S.room && msg.pid === S.you);
@@ -533,7 +586,7 @@ function chatNode(msg) {
   const textCol = fitColor(msg.tcolor, panel);
   const body = el('span', { class: 'body', style: textCol ? `color:${textCol}` : null });
   body.append(richText(msg.text));
-  return el('div', { class: 'msg' },
+  return el('div', { class: 'msg' + (mentionsMe(msg) ? ' mention' : '') },
     time,
     el('b', { style: `color:${nickCol}`, text: msg.nick }),
     document.createTextNode(': '),
@@ -544,6 +597,51 @@ function rebuildChat() {
     log.replaceChildren(...S.chat.map(chatNode));
     log.scrollTop = log.scrollHeight;
   }
+}
+
+/* ------------------------------- soundboard ------------------------------- */
+function renderSoundPicker() {
+  const box = $('#sound-picker');
+  if (!box) return;
+  box.replaceChildren();
+  for (const snd of S.packs.sounds) {
+    box.append(el('button', { type: 'button', class: 'mini', title: snd.name, text: snd.name.replace(/_/g, ' '), onclick: () => send({ type: 'sound', name: snd.name }) }));
+  }
+  if (!S.packs.sounds.length) box.append(el('div', { class: 'muted', text: t('sound.none') }));
+  const sn = issuesNode(['sounds']);
+  if (sn) box.append(sn);
+  box.append(el('button', { type: 'button', class: 'mini ghost manage', text: S.muteSounds ? t('sound.unmute') : t('sound.mute'), onclick: () => {
+    S.muteSounds = !S.muteSounds;
+    store.set('muteSounds', S.muteSounds);
+    renderSoundPicker();
+  } }));
+}
+function playSound(m) {
+  if (S.muteSounds) return;
+  toast(t('sound.played', { nick: m.nick, name: String(m.name).replace(/_/g, ' ') }));
+  try {
+    const a = new Audio(`/packs/sounds/${encodeURIComponent(m.name)}.${encodeURIComponent(m.ext)}?v=${encodeURIComponent(m.v || '')}`);
+    a.volume = 0.8;
+    a.play().catch(() => {});
+  } catch { /* el navegador bloqueó el audio */ }
+}
+/** Pitido corto cuando te mencionan (sin archivos; respeta "silenciar sonidos"). */
+function pingMention() {
+  if (S.muteSounds) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+    o.connect(g).connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.27);
+    o.onended = () => ctx.close();
+  } catch { /* sin audio */ }
 }
 
 /* -------------------------------- emotes -------------------------------- */
@@ -581,6 +679,7 @@ function openEmoteDialog() {
   $('#emote-preview').classList.add('hidden');
   S.emoteDraft = null;
   renderEmotes();
+  showPackIssues();
   $('#emote-dialog').showModal();
 }
 
@@ -1109,9 +1208,43 @@ async function refreshPublicRooms() {
 }
 
 /* ------------------------------ temas / estilo --------------------------- */
+/** Avisos de archivos de packs/ que se ignoraron y por qué (así sabés por qué algo no aparece). */
+const issuesNode = (kinds) => {
+  const list = ((S.packs && S.packs.issues) || []).filter((x) => kinds.includes(x.kind));
+  return list.length ? el('div', { class: 'warn pack-issues' }, ...list.map((x) => el('div', { text: `${x.file}: ${x.why}` }))) : null;
+};
+async function refreshPacks() {
+  try { S.packs = await (await fetch('/api/packs', { cache: 'no-store' })).json(); } catch { /* sin conexión */ }
+}
+async function showPackIssues() {
+  await refreshPacks();
+  const box = $('#pack-issues');
+  const n = issuesNode(['emotes']);
+  box.replaceChildren(...(n ? [...n.childNodes] : []));
+  box.classList.toggle('hidden', !n);
+}
+async function loadPacks() {
+  await refreshPacks();
+  renderSoundPicker();
+}
+function fillPackSelect(sel, list, cur) {
+  sel.replaceChildren(el('option', { value: '', text: t('theme.none') }), ...list.map((x) => el('option', { value: x.name, text: x.name })));
+  sel.value = list.some((x) => x.name === cur) ? cur : '';
+}
+/** Rellena fondo/tipografía del diálogo de estilo con lo que hay en packs/ (y los avisos de archivos ignorados). */
+function paintPackTheme() {
+  if (!S.themeDraft) return;
+  fillPackSelect($('#theme-bgimg'), S.packs.backgrounds, S.themeDraft.bgImage);
+  fillPackSelect($('#theme-font'), S.packs.fonts, S.themeDraft.font);
+  const bi = issuesNode(['backgrounds', 'fonts']);
+  $('#pack-theme-issues').replaceChildren(...(bi ? [...bi.childNodes] : []));
+  $('#pack-theme-issues').classList.toggle('hidden', !bi);
+  $('#pack-theme').classList.toggle('hidden', !S.packs.backgrounds.length && !S.packs.fonts.length);
+}
 function openThemeDialog() {
   const dlg = $('#theme-dialog');
   S.themeDraft = { ...effectiveTheme() };
+  paintPackTheme();
   $('#use-mine').checked = S.useMine;
   $('#theme-apply-room').disabled = !canControl();
   $('#theme-help').textContent = canControl() ? t('theme.helpCtl') : t('theme.helpMember');
@@ -1120,8 +1253,10 @@ function openThemeDialog() {
   $('#text-color').dataset.on = '';
   updateChatPreview();
   dlg.showModal();
+  refreshPacks().then(paintPackTheme); // por si agregaste archivos a packs/ con la app abierta
 }
 function syncColorInputs() {
+  if ($('#theme-bgimg').options.length) { $('#theme-bgimg').value = S.themeDraft.bgImage || ''; $('#theme-font').value = S.themeDraft.font || ''; }
   document.querySelectorAll('#theme-dialog input[type=color][data-k]').forEach((i) => (i.value = S.themeDraft[i.dataset.k]));
   updateThemeWarning();
 }
@@ -1148,12 +1283,19 @@ function closeThemeDialog() {
 function buildThemeDialog() {
   const box = $('#presets');
   for (const [name, t] of Object.entries(PRESETS)) {
-    box.append(el('button', { class: 'preset', onclick: () => { S.themeDraft = { ...t }; syncColorInputs(); applyTheme(S.themeDraft); } },
+    box.append(el('button', { class: 'preset', onclick: () => { S.themeDraft = { ...t, ...(S.themeDraft.bgImage ? { bgImage: S.themeDraft.bgImage } : {}), ...(S.themeDraft.font ? { font: S.themeDraft.font } : {}) }; syncColorInputs(); applyTheme(S.themeDraft); } },
       el('i', { style: `background:linear-gradient(135deg,${t.accent},${t.accent2})` }), document.createTextNode(name)));
   }
   document.querySelectorAll('#theme-dialog input[type=color][data-k]').forEach((i) => {
     i.addEventListener('input', () => { S.themeDraft[i.dataset.k] = i.value; applyTheme(S.themeDraft); updateThemeWarning(); });
   });
+  for (const [id, key] of [['#theme-bgimg', 'bgImage'], ['#theme-font', 'font']]) {
+    $(id).addEventListener('change', (e) => {
+      if (!S.themeDraft) return;
+      if (e.target.value) S.themeDraft[key] = e.target.value; else delete S.themeDraft[key];
+      applyTheme(S.themeDraft);
+    });
+  }
   $('#use-mine').addEventListener('change', (e) => {
     S.useMine = e.target.checked;
     store.set('useMine', S.useMine);
@@ -1165,7 +1307,7 @@ function buildThemeDialog() {
   $('#theme-apply-room').addEventListener('click', () => {
     S.sentThemeAt = Date.now();
     send({ type: 'theme', theme: S.themeDraft });
-    toast(t('theme.applied'));
+    toast(t('theme.applied') + (S.useMine ? ' ' + t('theme.appliedMine') : ''));
     S.themeDraft = null;
     closeThemeDialog();
   });
@@ -1190,6 +1332,7 @@ function init() {
   $('#nick').value = S.nick;
   buildThemeDialog();
   buildEmoteUi();
+  loadPacks();
   document.querySelectorAll('.lang-sel').forEach((sel) => sel.addEventListener('change', () => setLanguage(sel.value)));
 
   // link de invitación: /#CODIGO  (y opcional /#k=MI-CODIGO-DE-BUSQUEDA, o /#CODIGO&k=...)
@@ -1308,12 +1451,34 @@ function init() {
     updateChatPreview();
     toast(t('chat.autoTextDone'));
   });
+  const mlist = $('#mention-list');
+  const inp = $('#chat-input');
+  const mentionQuery = () => { const m = inp.value.slice(0, inp.selectionStart ?? inp.value.length).match(/(^|\s)@([^\s@]{0,20})$/); return m ? m[2].toLowerCase() : null; };
+  const pickMention = (nick) => {
+    const pos = inp.selectionStart ?? inp.value.length;
+    const before = inp.value.slice(0, pos).replace(/@[^\s@]{0,20}$/, '@' + nick + ' ');
+    inp.value = (before + inp.value.slice(pos)).slice(0, 300);
+    mlist.classList.add('hidden');
+    inp.focus();
+  };
+  inp.addEventListener('input', () => {
+    const q = mentionQuery();
+    const names = q === null || !S.room ? [] : [...S.room.members.map((x) => x.nick).filter((n) => n.toLowerCase().startsWith(q)), ...['todos'].filter((n) => n.startsWith(q))].slice(0, 8);
+    mlist.replaceChildren(...names.map((n) => el('button', { type: 'button', class: 'mini', text: '@' + n, onclick: () => pickMention(n) })));
+    mlist.classList.toggle('hidden', !names.length);
+  });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !mlist.classList.contains('hidden') && mlist.firstChild) { e.preventDefault(); pickMention(mlist.firstChild.textContent.slice(1)); }
+    else if (e.key === 'Escape') mlist.classList.add('hidden');
+  });
+  $('#btn-sound').addEventListener('click', async () => { await refreshPacks(); renderSoundPicker(); $('#sound-picker').classList.toggle('hidden'); });
   $('#chat-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = $('#chat-input').value.trim();
     if (!v) return;
     send({ type: 'chat', text: v });
     $('#chat-input').value = '';
+    mlist.classList.add('hidden');
   });
 
   $('#btn-playpause').addEventListener('click', () => send({ type: S.room.playing ? 'pause' : 'play' }));

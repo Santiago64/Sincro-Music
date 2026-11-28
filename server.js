@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const { createDiscordPresence } = require('./discord-presence');
 
 // Carga opcional de un archivo ".env" (CLAVE=valor por línea) sin dependencias.
 // Las variables que ya existan en el entorno tienen prioridad.
@@ -45,8 +46,11 @@ const LIMITS = {
 
 const EMOTE_MAX_BYTES = 40 * 1024; // por imagen PNG (el navegador la achica antes de subirla)
 const GIF_MAX_BYTES = 300 * 1024; // por GIF animado (se sube tal cual, no se puede achicar sin perder la animación)
-const GIF_MAX_SIDE = 512; // px de lado máximo de un GIF
-const PACKS_DIR = path.join(__dirname, 'packs', 'emotes'); // emotes que se cargan solos en cada sala nueva
+const GIF_MAX_SIDE = 512;
+const PACK_EMOTE_BYTES = 2 * 1024 * 1024; // los emotes de TU carpeta packs/emotes pueden ser más grandes (se sirven por URL, no por WebSocket)
+const PACK_EMOTE_SIDE = 1024;
+const PACKS_ROOT = process.env.SINCRO_PACKS_DIR || path.join(__dirname, 'packs');
+const PACKS_DIR = path.join(PACKS_ROOT, 'emotes'); // emotes que se cargan solos en cada sala nueva
 const EMOTE_TOTAL_MAX = 48 * 1024 * 1024; // tope de memoria para todos los emotes juntos
 let emoteBytesTotal = 0;
 const EMOJIS = ['🔥', '❤️', '😂', '💀', '👏', '😭', '🤯', '👎'];
@@ -323,6 +327,9 @@ function validTheme(t) {
     if (typeof t[k] !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(t[k])) return null;
     out[k] = t[k].toLowerCase();
   }
+  // fondo y tipografía (opcionales): solo valen los archivos que existen en packs/
+  if (typeof t.bgImage === 'string' && packFiles.backgrounds.has(t.bgImage)) out.bgImage = t.bgImage;
+  if (typeof t.font === 'string' && packFiles.fonts.has(t.font)) out.font = t.font;
   return out;
 }
 
@@ -371,6 +378,7 @@ function broadcast(r, obj) {
 function pushRoom(r) {
   const snap = snapshot(r);
   for (const m of r.members.values()) if (m.connected) send(m.ws, { type: 'room', room: snap, you: m.pid });
+  refreshPresence();
 }
 
 function sysChat(r, key, params = {}) {
@@ -433,6 +441,7 @@ function promoteNewHost(r) {
 function deleteRoom(r) {
   for (const e of r.emotes.values()) if (!e.shared) emoteBytesTotal -= e.buf.length;
   rooms.delete(r.code);
+  refreshPresence();
 }
 
 /** Valida que sea un PNG chico de verdad (firma + tamaño en la cabecera). Devuelve el Buffer o null. */
@@ -441,25 +450,38 @@ function parsePng(b64) {
   const buf = Buffer.from(b64, 'base64');
   return checkPng(buf);
 }
-function checkPng(buf) {
-  if (buf.length < 33 || buf.length > EMOTE_MAX_BYTES) return null;
+function checkPng(buf, big) {
+  if (buf.length < 33 || buf.length > (big ? PACK_EMOTE_BYTES : EMOTE_MAX_BYTES)) return null;
   if (!buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return null;
   if (buf.toString('latin1', 12, 16) !== 'IHDR') return null;
   const w = buf.readUInt32BE(16);
   const h = buf.readUInt32BE(20);
-  if (!w || !h || w > 256 || h > 256) return null;
+  if (!w || !h || w > (big ? PACK_EMOTE_SIDE : 256) || h > (big ? PACK_EMOTE_SIDE : 256)) return null;
   return buf;
 }
 /** Valida un GIF (firma GIF87a/GIF89a + tamaño de la cabecera). Devuelve el Buffer o null. */
-function checkGif(buf) {
-  if (buf.length < 14 || buf.length > GIF_MAX_BYTES) return null;
+function checkGif(buf, big) {
+  if (buf.length < 14 || buf.length > (big ? PACK_EMOTE_BYTES : GIF_MAX_BYTES)) return null;
   const sig = buf.toString('latin1', 0, 6);
   if (sig !== 'GIF87a' && sig !== 'GIF89a') return null;
   const w = buf.readUInt16LE(6);
   const h = buf.readUInt16LE(8);
-  if (!w || !h || w > GIF_MAX_SIDE || h > GIF_MAX_SIDE) return null;
+  if (!w || !h || w > (big ? PACK_EMOTE_SIDE : GIF_MAX_SIDE) || h > (big ? PACK_EMOTE_SIDE : GIF_MAX_SIDE)) return null;
   return buf;
 }
+/** Valida un WebP (estático o animado): firma + tamaño de la cabecera. Devuelve el Buffer o null. */
+function checkWebp(buf, big) {
+  if (buf.length < 30 || buf.length > (big ? PACK_EMOTE_BYTES : GIF_MAX_BYTES)) return null;
+  if (buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return null;
+  const kind = buf.toString('latin1', 12, 16);
+  let w = 0, h = 0;
+  if (kind === 'VP8X') { w = 1 + buf.readUIntLE(24, 3); h = 1 + buf.readUIntLE(27, 3); }
+  else if (kind === 'VP8 ') { w = buf.readUInt16LE(26) & 0x3fff; h = buf.readUInt16LE(28) & 0x3fff; }
+  else if (kind === 'VP8L') { const b = buf.readUInt32LE(21); w = 1 + (b & 0x3fff); h = 1 + ((b >> 14) & 0x3fff); }
+  if (!w || !h || w > (big ? PACK_EMOTE_SIDE : GIF_MAX_SIDE) || h > (big ? PACK_EMOTE_SIDE : GIF_MAX_SIDE)) return null;
+  return buf;
+}
+
 /** Emote que llega por WebSocket (base64). fmt: 'png' (por defecto) o 'gif'. Devuelve {buf, ext} o null. */
 function parseEmote(b64, fmt) {
   if (fmt === 'gif') {
@@ -471,25 +493,91 @@ function parseEmote(b64, fmt) {
   return buf ? { buf, ext: 'png' } : null;
 }
 
-/** Carpeta packs/emotes: cada .png / .gif se carga solo en toda sala nueva (el nombre del archivo es el nombre del emote). */
+/** Carpeta packs/emotes: cada .png / .gif / .webp se carga solo en toda sala (el nombre del archivo es el nombre del emote). */
 const packEmotes = new Map();
+const packIssues = []; // archivos de packs que se ignoraron y por qué (se muestran en la app)
+const warned = new Set();
+/** Nombre del archivo -> nombre usable: minúsculas, sin tildes, y todo lo raro (guiones, espacios, puntos) pasa a "_". */
+function packName(base, max) {
+  return base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, max).replace(/_+$/, '');
+}
+const noteIssue = (kind, file, why) => {
+  packIssues.push({ kind, file, why });
+  const key = `${kind}/${file}/${why}`;
+  if (!warned.has(key)) { warned.add(key); console.warn(`packs/${kind}/${file}: ${why} (se ignora).`); }
+};
 function loadPackEmotes() {
   packEmotes.clear();
+  for (let i = packIssues.length - 1; i >= 0; i--) if (packIssues[i].kind === 'emotes') packIssues.splice(i, 1);
   let files = [];
   try { files = fs.readdirSync(PACKS_DIR).sort(); } catch { return; }
   for (const f of files) {
-    const m = f.match(/^([a-z0-9_]{2,20})\.(png|gif)$/i);
-    if (!m || packEmotes.size >= LIMITS.emotes) continue;
+    if (f.startsWith('.')) continue;
+    const dot = f.lastIndexOf('.');
+    const base = dot > 0 ? f.slice(0, dot) : f;
+    const ext = dot > 0 ? f.slice(dot + 1).toLowerCase() : '';
+    if (!['png', 'gif', 'webp'].includes(ext)) { if (/\.[a-z0-9]{2,5}$/i.test(f) && !/\.(txt|md)$/i.test(f)) noteIssue('emotes', f, 'formato no soportado (usá .png, .gif o .webp)'); continue; }
+    const name = packName(base, 20);
+    if (name.length < 2) { noteIssue('emotes', f, 'el nombre quedó vacío o muy corto (usá letras o números, mínimo 2)'); continue; }
+    if (packEmotes.has(name)) { noteIssue('emotes', f, `queda con el mismo nombre que otro emote (:${name}:)`); continue; }
+    if (packEmotes.size >= LIMITS.emotes) { noteIssue('emotes', f, `se pasó del máximo de ${LIMITS.emotes} emotes`); continue; }
     let buf;
     try { buf = fs.readFileSync(path.join(PACKS_DIR, f)); } catch { continue; }
-    const ext = m[2].toLowerCase();
-    const ok = ext === 'gif' ? checkGif(buf) : checkPng(buf);
-    if (!ok) { console.warn(`packs/emotes/${f}: no es un ${ext.toUpperCase()} válido o es muy pesado/grande (se ignora).`); continue; }
-    const name = m[1].toLowerCase();
+    const check = { png: checkPng, gif: checkGif, webp: checkWebp }[ext];
+    if (!check(buf, true)) {
+      const limit = 'máximo 1024 px de lado y 2 MB';
+      noteIssue('emotes', f, `no es un ${ext.toUpperCase()} válido o se pasa del límite (${limit})`);
+      continue;
+    }
     packEmotes.set(name, { name, buf, ext, v: 'p' + crypto.createHash('md5').update(buf).digest('hex').slice(0, 8), by: 'pack', shared: true });
   }
-  if (packEmotes.size) console.log(`Emotes de la carpeta packs: ${packEmotes.size} (${[...packEmotes.keys()].join(', ')})`);
+  const list = [...packEmotes.keys()].join(', ');
+  if (list !== loadPackEmotes.last) { loadPackEmotes.last = list; if (list) console.log(`Emotes de la carpeta packs: ${packEmotes.size} (${list})`); }
 }
+
+/** Packs de sonidos / fondos / tipografías: cada archivo de packs/<tipo>/ se ofrece en todas las salas. */
+const PACK_KINDS = {
+  sounds: { exts: ['mp3', 'ogg', 'wav', 'm4a'], max: 600 * 1024, count: 40 },
+  backgrounds: { exts: ['png', 'jpg', 'jpeg', 'webp', 'gif'], max: 2 * 1024 * 1024, count: 20 },
+  fonts: { exts: ['woff2', 'woff', 'ttf', 'otf'], max: 800 * 1024, count: 12 },
+};
+const PACK_TYPES = { mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+const packFiles = { sounds: new Map(), backgrounds: new Map(), fonts: new Map() };
+function loadPacks() {
+  for (const kind of ['emotes', ...Object.keys(PACK_KINDS)]) {
+    try { fs.mkdirSync(path.join(PACKS_ROOT, kind), { recursive: true }); } catch (e) {
+      console.warn(`No pude crear la carpeta packs/${kind}: ${e.code === 'EEXIST' || e.code === 'ENOTDIR' ? 'existe un ARCHIVO con ese nombre; borralo y reiniciá' : e.message}`);
+    }
+  }
+  for (const [kind, cfg] of Object.entries(PACK_KINDS)) {
+    const map = packFiles[kind];
+    map.clear();
+    for (let i = packIssues.length - 1; i >= 0; i--) if (packIssues[i].kind === kind) packIssues.splice(i, 1);
+    let files = [];
+    try { files = fs.readdirSync(path.join(PACKS_ROOT, kind)).sort(); } catch { continue; }
+    for (const f of files) {
+      if (f.startsWith('.')) continue;
+      const dot = f.lastIndexOf('.');
+      const base = dot > 0 ? f.slice(0, dot) : f;
+      const ext = dot > 0 ? f.slice(dot + 1).toLowerCase() : '';
+      if (!cfg.exts.includes(ext)) { if (!/\.(txt|md)$/i.test(f)) noteIssue(kind, f, `formato no soportado (usá ${cfg.exts.map((e) => '.' + e).join(', ')})`); continue; }
+      const name = packName(base, 30);
+      if (name.length < 2) { noteIssue(kind, f, 'el nombre quedó vacío o muy corto (usá letras o números, mínimo 2)'); continue; }
+      if (map.has(name)) { noteIssue(kind, f, `queda con el mismo nombre que otro archivo (${name})`); continue; }
+      if (map.size >= cfg.count) { noteIssue(kind, f, `se pasó del máximo de ${cfg.count} archivos`); continue; }
+      const file = path.join(PACKS_ROOT, kind, f);
+      let st;
+      try { st = fs.statSync(file); } catch { continue; }
+      if (!st.isFile()) continue;
+      if (st.size > cfg.max) { noteIssue(kind, f, `pesa más de ${Math.round(cfg.max / 1024)} KB`); continue; }
+      map.set(name, { name, ext, file, v: String(Math.round(st.mtimeMs)) });
+    }
+    const list = [...map.keys()].join(', ');
+    if (list !== (loadPacks.last = loadPacks.last || {})[kind]) { loadPacks.last[kind] = list; if (list) console.log(`Packs/${kind}: ${list}`); }
+  }
+}
+const packList = () => ({ ...Object.fromEntries(Object.keys(PACK_KINDS).map((k) => [k, [...packFiles[k].values()].map((e) => ({ name: e.name, ext: e.ext, v: e.v }))])), issues: packIssues.slice(0, 30) });
+loadPacks();
 loadPackEmotes();
 
 function removeMember(r, clientId, mode) {
@@ -543,7 +631,7 @@ async function handle(ws, msg, ip) {
 
   if (msg.type === 'ping') return send(ws, { type: 'pong', t: msg.t, s: Date.now() });
 
-  if (!allow(ws, msg.type === 'addEmote' ? 8 : msg.type === 'chat' || msg.type === 'addMany' ? 3 : msg.type === 'react' ? 2 : 1)) return;
+  if (!allow(ws, msg.type === 'addEmote' ? 8 : msg.type === 'sound' ? 6 : msg.type === 'chat' || msg.type === 'addMany' ? 3 : msg.type === 'react' ? 2 : 1)) return;
 
   /* ---- entrar / crear ---- */
   if (msg.type === 'create' || msg.type === 'join') {
@@ -558,6 +646,7 @@ async function handle(ws, msg, ip) {
       const recent = (ipCreates.get(ip) || []).filter((t) => now - t < 600000);
       if (recent.length >= LIMITS.createsPerIp) return err(ws, 'createRate', 'rate');
       if (rooms.size >= LIMITS.rooms) return err(ws, 'tooManyRooms', 'full');
+      loadPackEmotes(); // toma los emotes que hayas agregado a packs/emotes sin reiniciar
       const code = genCode();
       if (!code) return err(ws, 'codeFail', 'bad');
       recent.push(now);
@@ -648,6 +737,13 @@ async function handle(ws, msg, ip) {
       if (msg.color !== undefined) me.color = cleanColor(msg.color);
       if (msg.tcolor !== undefined) me.tcolor = cleanColor(msg.tcolor);
       return pushRoom(r);
+
+    case 'sound': {
+      // soundboard: suena en todos los de la sala (cada uno puede silenciarlo en su navegador)
+      const snd = packFiles.sounds.get(String(msg.name || ''));
+      if (!snd) return;
+      return broadcast(r, { type: 'sound', name: snd.name, v: snd.v, ext: snd.ext, nick: me.nick });
+    }
 
     case 'react': {
       // reacciones: los emojis de la lista o un emote personalizado de la sala (:nombre:)
@@ -927,7 +1023,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(list));
     return;
   }
-  const em = url.pathname.match(/^\/emote\/([A-Z0-9]{4,8})\/([a-z0-9_]{2,20})\.(png|gif)$/);
+  const em = url.pathname.match(/^\/emote\/([A-Z0-9]{4,8})\/([a-z0-9_]{2,20})\.(png|gif|webp)$/);
   if (em) {
     const room = rooms.get(em[1]);
     const e = room && room.emotes.get(em[2]);
@@ -935,7 +1031,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(404).end('not found');
       return;
     }
-    res.writeHead(200, { 'Content-Type': e.ext === 'gif' ? 'image/gif' : 'image/png', 'Content-Length': e.buf.length, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.writeHead(200, { 'Content-Type': PACK_TYPES[e.ext] || 'image/png', 'Content-Length': e.buf.length, 'Cache-Control': 'public, max-age=31536000, immutable' });
     res.end(e.buf);
     return;
   }
@@ -998,6 +1094,18 @@ const server = http.createServer((req, res) => {
     searchVideos(String(url.searchParams.get('q') || '')).then(json, () => json({ error: 'failed' }));
     return;
   }
+  if (url.pathname === '/api/packs') {
+    loadPacks();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(packList()));
+  }
+  const pk = url.pathname.match(/^\/packs\/(sounds|backgrounds|fonts)\/([a-z0-9_]{2,30})\.([a-z0-9]{2,5})$/);
+  if (pk) {
+    const e = packFiles[pk[1]].get(pk[2]);
+    if (!e || e.ext !== pk[3]) return res.writeHead(404).end('not found');
+    res.writeHead(200, { 'Content-Type': PACK_TYPES[e.ext] || 'application/octet-stream', 'Cache-Control': 'public, max-age=3600' });
+    return fs.createReadStream(e.file).on('error', () => res.end()).pipe(res);
+  }
   if (url.pathname === '/api/public-url') {
     // solo desde la misma PC (lo llama tunel.ps1 al abrir el túnel): guarda la dirección que hay que compartir
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -1005,6 +1113,7 @@ const server = http.createServer((req, res) => {
     const u = cleanPublicUrl(url.searchParams.get('url') || '');
     if (!u) return res.end(JSON.stringify({ ok: false }));
     publicUrl = u;
+    refreshPresence();
     return res.end(JSON.stringify({ ok: true, url: publicUrl }));
   }
   if (url.pathname === '/api/playlist') {
@@ -1061,7 +1170,69 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 }); // 8 KB para todo, salvo addEmote (imagen o GIF)
 
+
+/* ----------------------- Rich Presence de Discord (opcional) -----------------------
+ * Si definís DISCORD_CLIENT_ID, el servidor le avisa al Discord de ESTA PC qué estás escuchando.
+ * Solo sigue a quien abre la app por http://localhost (el dueño del servidor): la actividad es la de esa persona,
+ * no la de los invitados que entran por el túnel. */
+const REPO_URL = process.env.DISCORD_BUTTON_URL || 'https://github.com/Santiago64/Sincro-Music';
+const PRESENCE_TEXT = {
+  es: { idle: 'En una sala de Sincro', idleState: 'Esperando música', playing: 'Escuchando juntos en Sincro', paused: 'En pausa · Sincro', join: 'Unirme a la sala', repo: 'Sincro en GitHub' },
+  en: { idle: 'In a Sincro room', idleState: 'Waiting for music', playing: 'Listening together on Sincro', paused: 'Paused · Sincro', join: 'Join the room', repo: 'Sincro on GitHub' },
+};
+const presenceLang = () => PRESENCE_TEXT[String(process.env.DISCORD_LANG || 'es').toLowerCase()] || PRESENCE_TEXT.es;
+
+const discord = process.env.DISCORD_CLIENT_ID
+  ? createDiscordPresence({
+      clientId: process.env.DISCORD_CLIENT_ID,
+      log: (m) => console.log(m),
+      minIntervalMs: process.env.DISCORD_MIN_INTERVAL_MS != null ? Number(process.env.DISCORD_MIN_INTERVAL_MS) : undefined,
+      retryMs: process.env.DISCORD_RETRY_MS != null ? Number(process.env.DISCORD_RETRY_MS) : undefined,
+    })
+  : null;
+
+/** La sala en la que está el dueño del servidor (su conexión llegó directo por localhost). */
+function ownerRoom() {
+  let found = null;
+  for (const r of rooms.values()) {
+    for (const m of r.members.values()) {
+      if (m.connected && m.ws && m.ws.isOwner && (!found || (r.playing && r.current && !(found.playing && found.current)))) found = r;
+    }
+  }
+  return found;
+}
+
+function presenceActivity() {
+  const r = ownerRoom();
+  if (!r) return null;
+  const T = presenceLang();
+  const buttons = [];
+  if (publicUrl && (r.isPublic || process.env.DISCORD_JOIN_PRIVATE === '1')) buttons.push({ label: T.join, url: `${publicUrl}/#${r.code}` });
+  buttons.push({ label: T.repo, url: REPO_URL });
+  const n = Math.max(1, connectedCount(r));
+  const party = { id: crypto.createHash('sha1').update('sincro:' + r.code).digest('hex').slice(0, 16), size: [n, Math.max(n, LIMITS.members)] };
+  if (!r.current) return { type: 0, details: T.idle, state: T.idleState, party, buttons, instance: false };
+  const act = {
+    type: 2, // "Escuchando"
+    details: String(r.current.title || 'YouTube').slice(0, 128),
+    state: r.playing ? T.playing : T.paused,
+    assets: { large_image: `https://i.ytimg.com/vi/${r.current.videoId}/hqdefault.jpg`, large_text: String(r.current.title || 'YouTube').slice(0, 128) },
+    party,
+    buttons,
+    instance: false,
+  };
+  if (r.playing) act.timestamps = { start: Math.floor(Date.now() / 1000 - curPos(r)) }; // en segundos
+  return act;
+}
+
+function refreshPresence() {
+  if (discord) discord.update(presenceActivity());
+}
+if (discord) setInterval(refreshPresence, 5000).unref();
+
+
 wss.on('connection', (ws, req) => {
+  ws.isOwner = isLocalRequest(req); // llegó directo por localhost (no por el túnel): es quien tiene el servidor
   const ip = clientIp(req);
   const n = (ipConns.get(ip) || 0) + 1;
   if (n > LIMITS.connsPerIp) {
@@ -1122,4 +1293,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, rooms, parseVideoId, parseEmote, idsFromPlaylistHtml, cleanPublicUrl, packEmotes, loadPackEmotes };
+module.exports = { discord, presenceActivity, server, rooms, parseVideoId, parseEmote, idsFromPlaylistHtml, cleanPublicUrl, packEmotes, loadPackEmotes, packFiles, packList, loadPacks };

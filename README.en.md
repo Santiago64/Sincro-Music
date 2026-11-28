@@ -50,14 +50,25 @@ Everything is optional. Copy `.env.example` to `.env`:
 | `SEARCH_ACCESS_CODES` | `name:code,...` (min. 8 chars). Search only works with a code |
 | `SEARCH_PUBLIC=1` | Open search to everyone (quota runs out fast) |
 | `SEARCH_DAILY_MAX` | Own daily cap (default 90) |
+| `DISCORD_CLIENT_ID` | Enables Discord Rich Presence (see below) |
+| `DISCORD_LANG` / `DISCORD_JOIN_PRIVATE=1` | Activity language (`es`/`en`) / show the Join button for private rooms too |
 | `LOCAL_OWNER_SEARCH=0` | By default, opening the app from the host PC via `http://localhost:PORT` needs no search code; set 0 to disable |
 
 `.env` and `iniciar.bat` are in `.gitignore`: your secrets never reach the repo. **Never commit your API key.**
 
+## Discord Rich Presence (optional)
+
+Shows on **your Discord profile** that you are on Sincro and what you are listening to (title, thumbnail, elapsed time, room size), with a button to join your room and one to this repo.
+
+The server talks to the **Discord desktop app on the same PC** over its local IPC channel (no login or token). So Discord desktop must be running on the machine hosting the server, and only the person opening Sincro via `http://localhost:PORT` is tracked (guests coming through the tunnel never change your status).
+
+Setup (once): create an application at https://discord.com/developers/applications named **Sincro** → copy its **Application ID** → set `DISCORD_CLIENT_ID` in `.env` / `iniciar.bat` → restart. The console prints `Discord: conectado como ...`. Make sure *Settings → Activity Privacy → Share my detected activity* is on. Buttons are visible to other people, not to you. Discord rate-limits updates (~1 per 15 s).
+
 ## Emotes, GIFs and the emote folder
 
 - Emotes can be **PNG** (auto-resized) or **animated GIF** (up to 300 KB and 512 px per side). Use them in chat as `:name:` and as reactions over the video.
-- **`packs/emotes/` folder:** drop your `.png` / `.gif` files there (the file name is the emote name) and they load automatically in **every new room**. Read at server start. Your images are not pushed to GitHub. See `packs/emotes/LEEME.txt`.
+- **`packs/` folder:** drop your files there and they load in **every room** with no per-file uploads (no restart needed). `packs/emotes` (PNG/GIF), `packs/sounds` (🔊 soundboard for the whole room), `packs/backgrounds` and `packs/fonts` (picked in **Style**). Your files are not pushed to GitHub. Details and limits in `packs/LEEME.txt`.
+- **Mentions:** type `@nick` (or `@todos`/`@all`) in chat: it is highlighted and the mentioned person hears a ping. Typing `@` suggests room names (Tab completes).
 - **Room "Link" button:** from `localhost` it copies the public tunnel address (reported by `tunel.ps1`, or set `PUBLIC_URL` in `.env`) instead of `localhost`.
 - **Playlists** are read server-side (YouTube API if a key is set, otherwise the public playlist page). Automatic Mixes (`RD...`) and private playlists can't be read.
 

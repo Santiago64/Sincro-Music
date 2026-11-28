@@ -15,10 +15,11 @@ body {
   background:
     radial-gradient(1100px 560px at 8% -12%, color-mix(in srgb, var(--accent) 24%, transparent), transparent),
     radial-gradient(900px 500px at 108% 8%, color-mix(in srgb, var(--accent2) 18%, transparent), transparent),
+    var(--bgimg, none) center / cover no-repeat,
     var(--bg);
   background-attachment: fixed;
   color: var(--text);
-  font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.45 var(--pack-font, system-ui), system-ui, "Segoe UI", Roboto, sans-serif;
   transition: background-color .25s, color .25s;
 }
 .hidden { display: none !important; }
@@ -267,3 +268,15 @@ img.emote.hidden { display: none; }
 /* botón rojo para cerrar el cuadro de resultados de búsqueda */
 .mini.close-red { background: #d93030; border-color: #d93030; color: #fff; font-weight: 700; padding: 3px 10px; }
 .mini.close-red:hover:not(:disabled) { background: #f04545; border-color: #f04545; }
+
+/* menciones */
+.msg.mention { background: color-mix(in srgb, var(--accent) 22%, transparent); border-left: 3px solid var(--accent); padding-left: 6px; border-radius: 6px; }
+.at { color: var(--accent2); font-weight: 600; }
+.at.me { background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 4px; padding: 0 3px; }
+.mention-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; margin-top: 6px; border-radius: 10px; background: rgba(127,127,127,.14); }
+.mention-list.hidden { display: none; }
+.mention-list button { padding: 2px 8px; }
+/* soundboard */
+.sound-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; margin-top: 6px; border-radius: 10px; background: rgba(127,127,127,.12); max-height: 160px; overflow: auto; }
+.sound-picker.hidden { display: none; }
+.sound-picker .muted { font-size: 13px; }

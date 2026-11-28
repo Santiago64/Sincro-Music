@@ -1,4 +1,5 @@
 'use strict';
+process.env.SINCRO_PACKS_DIR = require('fs').mkdtempSync(require('os').tmpdir() + '/sincro-ui-packs-'); // sin archivos: los packs reales del usuario no afectan la prueba
 process.env.GRACE_MS = '400';
 const path = require('path');
 const { JSDOM, VirtualConsole, requestInterceptor } = require('jsdom');
@@ -140,6 +141,23 @@ const click = (c, sel) => c.$(sel).dispatchEvent(new c.w.MouseEvent('click', { b
   await sleep(300);
   ok(A.$('#chat-log').textContent.includes('hola <b>negrita</b>'), 'el chat llega a Ana como texto plano');
   ok(A.$('#chat-log').querySelectorAll('b').length === A.$('#chat-log').querySelectorAll('.msg').length, 'el HTML del chat no se interpreta (solo el nick va en <b>)');
+  console.log('menciones');
+  B.$('#chat-input').value = 'ey @Ana mirá esto @todos y @fantasma';
+  B.$('#chat-form').dispatchEvent(new B.w.Event('submit', { cancelable: true }));
+  await sleep(300);
+  const mm = [...A.$('#chat-log').querySelectorAll('.msg')].find((m) => m.textContent.includes('mirá esto'));
+  ok(mm && mm.classList.contains('mention'), 'el mensaje que menciona a Ana queda resaltado para ella');
+  ok(mm.querySelectorAll('.at').length === 2 && mm.querySelectorAll('.at.me').length === 2, '@Ana y @todos se marcan; @fantasma (que no está en la sala) queda como texto');
+  const mb = [...B.$('#chat-log').querySelectorAll('.msg')].find((m) => m.textContent.includes('mirá esto'));
+  ok(mb && !mb.classList.contains('mention'), 'el que escribe no ve su propio mensaje como mención');
+  A.$('#chat-input').value = '@Be';
+  A.$('#chat-input').setSelectionRange(3, 3);
+  A.$('#chat-input').dispatchEvent(new A.w.Event('input'));
+  ok(!A.$('#mention-list').classList.contains('hidden') && A.$('#mention-list').textContent.includes('@Beto'), 'al escribir @ se sugieren los nombres de la sala');
+  A.$('#mention-list').querySelector('button').click();
+  ok(A.$('#chat-input').value === '@Beto ', 'tocar una sugerencia completa la mención');
+  A.$('#chat-input').value = '';
+  A.$('#mention-list').classList.add('hidden');
   click(B, '#react-bar button');
   await sleep(300);
   ok(A.$('#float-layer').children.length === 1, 'la reacción flota sobre el video de Ana');
